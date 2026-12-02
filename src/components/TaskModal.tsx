@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { X, Sparkles, Trash2, Bell } from 'lucide-react';
+import { Sparkles, Trash2 } from 'lucide-react';
 import { Task, Subtask, Project, TaskCategory, TaskStatus, TaskPriority, taskService } from '../services/taskService';
 
 interface TaskModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (taskData: Partial<Task>) => void;
+  onSave: (taskData: Partial<Task>) => Promise<void> | void;
   initialTask?: Task | null;
   projects: Project[];
 }
@@ -21,11 +21,13 @@ export function TaskModal({ isOpen, onClose, onSave, initialTask, projects }: Ta
   const [estimatedHours, setEstimatedHours] = useState(4);
   const [reminderEnabled, setReminderEnabled] = useState(false);
   const [reminderAt, setReminderAt] = useState('');
+  const [reminderPreset, setReminderPreset] = useState<'none' | '30m' | '1h' | 'morning' | 'custom'>('none');
   const [subtasks, setSubtasks] = useState<Subtask[]>([]);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [newTag, setNewTag] = useState('');
   const [isAiLoading, setIsAiLoading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [aiSummary, setAiSummary] = useState('');
   const [error, setError] = useState('');
 
@@ -40,9 +42,10 @@ export function TaskModal({ isOpen, onClose, onSave, initialTask, projects }: Ta
       setCategory(initialTask.category || 'Development');
       setProjectId(initialTask.projectId || projects[0]?.id || 'proj-1');
       setDueDate(initialTask.due_date || new Date().toISOString().split('T')[0]);
-      setEstimatedHours(initialTask.estimated_hours || 4);
+      setEstimatedHours(initialTask.estimated_hours ?? 4);
       setReminderEnabled(initialTask.reminder_enabled || false);
       setReminderAt(initialTask.reminder_at ? initialTask.reminder_at.slice(0, 16) : '');
+      setReminderPreset(initialTask.reminder_enabled ? 'custom' : 'none');
       setSubtasks(initialTask.subtasks || []);
       setTags(initialTask.tags || []);
       setAiSummary('');
@@ -57,14 +60,34 @@ export function TaskModal({ isOpen, onClose, onSave, initialTask, projects }: Ta
       setEstimatedHours(4);
       setReminderEnabled(false);
       setReminderAt('');
+      setReminderPreset('none');
       setSubtasks([]);
       setTags(['Café']);
       setAiSummary('');
     }
+    setIsSaving(false);
     setError('');
   }, [isOpen, initialTask, projects]);
 
   if (!isOpen) return null;
+
+  const handleReminderPresetChange = (preset: 'none' | '30m' | '1h' | 'morning' | 'custom') => {
+    setReminderPreset(preset);
+    if (preset === 'none') {
+      setReminderEnabled(false);
+      setReminderAt('');
+      return;
+    }
+    setReminderEnabled(true);
+    const baseDate = dueDate || new Date().toISOString().split('T')[0];
+    if (preset === 'morning') {
+      setReminderAt(`${baseDate}T08:30`);
+    } else if (preset === '30m') {
+      setReminderAt(`${baseDate}T13:30`);
+    } else if (preset === '1h') {
+      setReminderAt(`${baseDate}T13:00`);
+    }
+  };
 
   const handleAddSubtask = () => {
     if (!newSubtaskTitle.trim()) return;
@@ -117,301 +140,359 @@ export function TaskModal({ isOpen, onClose, onSave, initialTask, projects }: Ta
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
       setError('Task title is required');
       return;
     }
-    onSave({
-      title,
-      description,
-      status,
-      priority,
-      category,
-      projectId,
-      due_date: dueDate,
-      estimated_hours: estimatedHours,
-      reminder_enabled: reminderEnabled,
-      reminder_at: reminderEnabled && reminderAt ? new Date(reminderAt).toISOString() : null,
-      subtasks,
-      tags,
-    });
-    onClose();
+    setIsSaving(true);
+    setError('');
+    try {
+      await onSave({
+        title,
+        description,
+        status,
+        priority,
+        category,
+        projectId,
+        due_date: dueDate,
+        estimated_hours: estimatedHours,
+        reminder_enabled: reminderEnabled,
+        reminder_at: reminderEnabled && reminderAt ? new Date(reminderAt).toISOString() : null,
+        subtasks,
+        tags,
+      });
+      onClose();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save task');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 bg-[#3B281F]/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-[#FFF9F0] dark:bg-[#241A15] border border-[#D6B99A] dark:border-[#65452F] rounded-3xl max-w-2xl w-full p-6 shadow-2xl my-8 text-[#3B281F] dark:text-[#F3E7D5]">
-        <div className="flex items-center justify-between pb-4 border-b border-[#D6B99A]/40 dark:border-[#65452F]/40">
-          <h3 className="text-lg font-bold text-[#3B281F] dark:text-[#FFF9F0]">
-            {initialTask ? 'Edit Task' : 'Brew New Task ☕'}
-          </h3>
+    <div
+      className="fixed inset-0 bg-espresso/40 backdrop-blur-[2px] z-50 flex items-center justify-center p-gutter-md overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="task-modal-title"
+    >
+      <div className="bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface border border-light-outline dark:border-dark-outline rounded-lg w-full max-w-lg p-gutter-md sm:p-gutter-lg shadow-lg my-8 max-h-[90vh] overflow-y-auto">
+        <header className="flex items-start justify-between gap-gutter-md pb-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <div>
+            <h2 id="task-modal-title" className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">
+              {initialTask ? 'Edit Task' : 'Add New Task'}
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {initialTask
+                ? 'Update details, priority, or reminder timing.'
+                : 'Set your focus for the next café session.'}
+            </p>
+          </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 text-[#65452F] dark:text-[#D6B99A] hover:bg-[#D6B99A]/30 rounded-xl transition-colors"
+            aria-label="Close dialog"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-[8px] text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
           >
-            <X className="w-5 h-5" />
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+              close
+            </span>
           </button>
-        </div>
+        </header>
 
         {error && (
-          <div className="mt-4 p-3 bg-rose-100 dark:bg-rose-950/60 border border-rose-300 text-rose-800 dark:text-rose-300 rounded-2xl text-xs">
+          <div className="mt-gutter-md p-3 rounded-[8px] border border-error bg-error-container text-on-error-container text-body-sm" role="alert">
             {error}
           </div>
         )}
 
         {aiSummary && (
-          <div className="mt-4 p-3 bg-[#D6B99A]/30 dark:bg-[#65452F]/40 border border-[#B88C65] text-[#3B281F] dark:text-[#FFF9F0] rounded-2xl text-xs flex items-start gap-2.5">
-            <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-[#B88C65]" />
+          <div className="mt-gutter-md p-3 rounded-[8px] border border-caramel bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container text-body-sm flex items-start gap-2">
+            <Sparkles className="w-4 h-4 shrink-0 mt-0.5" />
             <div>
-              <span className="font-bold block mb-0.5">Café AI Barista Suggestion</span>
+              <span className="font-title text-label-md block">Café AI Barista Suggestion</span>
               {aiSummary}
             </div>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-bold text-[#65452F] dark:text-[#D6B99A]">Task Title *</label>
+        <form onSubmit={handleSubmit} className="py-gutter-md flex flex-col gap-gutter-md">
+          <div className="flex flex-col gap-gutter-xs">
+            <div className="flex items-center justify-between">
+              <label htmlFor="task-title-input" className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">
+                Task title *
+              </label>
               <button
                 type="button"
                 onClick={handleAiBreakdown}
                 disabled={isAiLoading}
-                className="flex items-center gap-1.5 text-xs font-semibold text-[#65452F] dark:text-[#D6B99A] bg-[#D6B99A]/40 dark:bg-[#65452F]/60 px-3 py-1 rounded-xl border border-[#B88C65]/40 transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-1 font-label text-label-md text-light-primary dark:text-dark-primary hover:underline disabled:opacity-50"
               >
-                <Sparkles className={`w-3.5 h-3.5 text-[#B88C65] ${isAiLoading ? 'animate-spin' : ''}`} />
+                <Sparkles className={`w-3.5 h-3.5 ${isAiLoading ? 'animate-spin' : ''}`} />
                 <span>{isAiLoading ? 'Brewing...' : 'AI Breakdown'}</span>
               </button>
             </div>
             <input
+              id="task-title-input"
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Finish React component architecture"
+              placeholder="e.g., Review API rate-limiter PR"
               required
-              className="w-full bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-4 py-3 text-sm text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none focus:border-[#B88C65]"
+              className="w-full min-h-[44px] sm:min-h-0 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:ring-1 focus:ring-caramel focus:outline-none"
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-[#65452F] dark:text-[#D6B99A] mb-1.5">Description</label>
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Description</span>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Add details, links, or notes..."
+              placeholder="Add helpful context or links..."
               rows={3}
-              className="w-full bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-4 py-3 text-sm text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none focus:border-[#B88C65]"
+              className="w-full rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:ring-1 focus:ring-caramel focus:outline-none"
             />
-          </div>
+          </label>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-[#65452F] dark:text-[#D6B99A] mb-1.5">Category *</label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Category</span>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as TaskCategory)}
-                className="w-full bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-3 py-3 text-sm text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none"
+                className="w-full min-h-[44px] sm:min-h-0 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:ring-1 focus:ring-caramel focus:outline-none"
               >
                 {categories.map((cat) => (
-                  <option key={cat} value={cat}>{cat}</option>
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
                 ))}
               </select>
-            </div>
+            </label>
 
-            <div>
-              <label className="block text-xs font-bold text-[#65452F] dark:text-[#D6B99A] mb-1.5">Priority</label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Priority</span>
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="w-full bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-3 py-3 text-sm text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none"
+                className="w-full min-h-[44px] sm:min-h-0 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:ring-1 focus:ring-caramel focus:outline-none"
               >
                 <option value="Low">Low</option>
                 <option value="Medium">Medium</option>
                 <option value="High">High</option>
                 <option value="Urgent">Urgent</option>
               </select>
-            </div>
+            </label>
 
-            <div>
-              <label className="block text-xs font-bold text-[#65452F] dark:text-[#D6B99A] mb-1.5">Status</label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Status</span>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                className="w-full bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-3 py-3 text-sm text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none"
+                className="w-full min-h-[44px] sm:min-h-0 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:ring-1 focus:ring-caramel focus:outline-none"
               >
                 <option value="Pending">Pending</option>
                 <option value="In Progress">In Progress</option>
                 <option value="Completed">Completed</option>
               </select>
-            </div>
+            </label>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-[#65452F] dark:text-[#D6B99A] mb-1.5">Project</label>
-              <select
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="w-full bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-3 py-3 text-sm text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#65452F] dark:text-[#D6B99A] mb-1.5">Due Date</label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Due date</span>
               <input
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-3 py-3 text-sm text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none font-mono"
+                className="w-full min-h-[44px] sm:min-h-0 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:ring-1 focus:ring-caramel focus:outline-none tabular-nums"
               />
-            </div>
+            </label>
 
-            <div>
-              <label className="block text-xs font-bold text-[#65452F] dark:text-[#D6B99A] mb-1.5">Estimated Hours</label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Reminder</span>
+              <select
+                value={reminderPreset}
+                onChange={(e) => handleReminderPresetChange(e.target.value as any)}
+                className="w-full min-h-[44px] sm:min-h-0 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:ring-1 focus:ring-caramel focus:outline-none"
+              >
+                <option value="none">No reminder</option>
+                <option value="30m">30 minutes before</option>
+                <option value="1h">1 hour before</option>
+                <option value="morning">Morning of due date</option>
+                <option value="custom">Custom date &amp; time</option>
+              </select>
+            </label>
+          </div>
+
+          {reminderEnabled && (
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Reminder date &amp; time</span>
+              <input
+                type="datetime-local"
+                value={reminderAt}
+                onChange={(e) => {
+                  setReminderPreset('custom');
+                  setReminderAt(e.target.value);
+                }}
+                className="w-full min-h-[44px] sm:min-h-0 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:outline-none tabular-nums"
+              />
+            </label>
+          )}
+
+          {/* Project & Estimated Hours */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Project</span>
+              <select
+                value={projectId}
+                onChange={(e) => setProjectId(e.target.value)}
+                className="w-full min-h-[44px] sm:min-h-0 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:outline-none"
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Estimated hours</span>
               <input
                 type="number"
-                min={1}
+                min={0}
                 max={100}
                 value={estimatedHours}
                 onChange={(e) => setEstimatedHours(Number(e.target.value))}
-                className="w-full bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-3 py-3 text-sm text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none font-mono"
+                className="w-full min-h-[44px] sm:min-h-0 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:outline-none tabular-nums"
               />
-            </div>
+            </label>
           </div>
 
-          {/* Reminder Section */}
-          <div className="p-4 rounded-2xl bg-[#D6B99A]/20 dark:bg-[#3B281F]/50 border border-[#D6B99A]/40 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-[#B88C65]" />
-                <span className="text-xs font-bold text-[#3B281F] dark:text-[#FFF9F0]">Smart Café Reminder</span>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={reminderEnabled}
-                  onChange={(e) => setReminderEnabled(e.target.checked)}
-                  className="sr-only peer"
-                />
-                <div className="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#B88C65]"></div>
-              </label>
-            </div>
-            {reminderEnabled && (
-              <div>
-                <label className="block text-[11px] font-semibold text-[#65452F] dark:text-[#D6B99A] mb-1">Reminder Date & Time</label>
-                <input
-                  type="datetime-local"
-                  value={reminderAt}
-                  onChange={(e) => setReminderAt(e.target.value)}
-                  className="w-full bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-xl px-3 py-2 text-xs text-[#3B281F] dark:text-[#FFF9F0] font-mono"
-                />
+          {/* Subtasks Checklist */}
+          <div className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Subtasks</span>
+            {subtasks.length > 0 && (
+              <div className="space-y-1.5 mb-1">
+                {subtasks.map((sub) => (
+                  <div
+                    key={sub.id}
+                    className="flex items-center justify-between rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-1.5"
+                  >
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={sub.completed}
+                        onChange={() =>
+                          setSubtasks(
+                            subtasks.map((s) =>
+                              s.id === sub.id ? { ...s, completed: !s.completed } : s
+                            )
+                          )
+                        }
+                        className="h-4 w-4 rounded-sm border-light-outline text-light-secondary focus:ring-caramel"
+                      />
+                      <span className={`text-body-sm ${sub.completed ? 'line-through opacity-60' : ''}`}>
+                        {sub.title}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveSubtask(sub.id)}
+                      aria-label={`Remove subtask ${sub.title}`}
+                      className="text-light-on-surface-variant hover:text-error"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-[#65452F] dark:text-[#D6B99A] mb-1.5">Subtasks Checklist</label>
-            <div className="space-y-2 mb-2">
-              {subtasks.map((sub) => (
-                <div key={sub.id} className="flex items-center justify-between bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-3 py-2">
-                  <div className="flex items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      checked={sub.completed}
-                      onChange={() => {
-                        setSubtasks(
-                          subtasks.map((s) => (s.id === sub.id ? { ...s, completed: !s.completed } : s))
-                        );
-                      }}
-                      className="rounded text-[#B88C65] focus:ring-[#B88C65] w-4 h-4"
-                    />
-                    <span className={`text-xs ${sub.completed ? 'line-through text-slate-400' : 'text-[#3B281F] dark:text-[#FFF9F0]'}`}>
-                      {sub.title}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveSubtask(sub.id)}
-                    className="text-rose-700 dark:text-rose-400"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-            <div className="flex gap-2">
+            <div className="flex gap-gutter-sm">
               <input
                 type="text"
                 value={newSubtaskTitle}
                 onChange={(e) => setNewSubtaskTitle(e.target.value)}
                 placeholder="Add subtask..."
-                className="flex-1 bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-3 py-2 text-xs text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     handleAddSubtask();
                   }
                 }}
+                className="flex-1 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-1.5 text-body-sm focus:border-caramel focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddSubtask}
-                className="px-4 py-2 bg-[#D6B99A]/40 dark:bg-[#65452F] hover:bg-[#B88C65] text-[#3B281F] dark:text-[#FFF9F0] text-xs font-bold rounded-2xl transition-colors border border-[#B88C65]"
+                className="px-3 py-1.5 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface-container dark:bg-dark-surface-container font-label text-label-md hover:opacity-90"
               >
                 Add
               </button>
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-[#65452F] dark:text-[#D6B99A] mb-1.5">Tags</label>
-            <div className="flex flex-wrap gap-2 mb-2">
-              {tags.map((tag) => (
-                <span key={tag} className="inline-flex items-center gap-1 bg-[#D6B99A]/30 dark:bg-[#65452F]/60 text-[#3B281F] dark:text-[#FFF9F0] text-xs px-2.5 py-1 rounded-xl border border-[#B88C65]">
-                  <span>#{tag}</span>
-                  <button type="button" onClick={() => handleRemoveTag(tag)} className="hover:text-rose-600">×</button>
-                </span>
-              ))}
-            </div>
-            <div className="flex gap-2">
+          {/* Tags */}
+          <div className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Tags</span>
+            {tags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mb-1">
+                {tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface font-label text-label-sm"
+                  >
+                    <span>#{tag}</span>
+                    <button type="button" onClick={() => handleRemoveTag(tag)} className="hover:text-error">
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-gutter-sm">
               <input
                 type="text"
                 value={newTag}
                 onChange={(e) => setNewTag(e.target.value)}
                 placeholder="Add tag..."
-                className="flex-1 bg-[#FFF9F0] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-3 py-2 text-xs text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddTag();
+                  }
+                }}
+                className="flex-1 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-1.5 text-body-sm focus:border-caramel focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddTag}
-                className="px-4 py-2 bg-[#D6B99A]/40 dark:bg-[#65452F] hover:bg-[#B88C65] text-[#3B281F] dark:text-[#FFF9F0] text-xs font-bold rounded-2xl transition-colors border border-[#B88C65]"
+                className="px-3 py-1.5 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface-container dark:bg-dark-surface-container font-label text-label-md hover:opacity-90"
               >
                 Add Tag
               </button>
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#D6B99A]/40 dark:border-[#65452F]/40">
+          <footer className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-gutter-sm pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant">
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2.5 bg-[#D6B99A]/30 dark:bg-slate-800 text-[#3B281F] dark:text-slate-300 rounded-2xl text-xs font-bold transition-colors"
+              className="min-h-[44px] sm:min-h-0 px-gutter-md py-2 rounded-[8px] bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container dark:hover:bg-dark-surface-container font-label text-label-lg"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-6 py-2.5 bg-[#65452F] hover:bg-[#3B281F] text-[#FFF9F0] rounded-2xl text-xs font-bold shadow-lg shadow-[#65452F]/20 transition-colors"
+              disabled={isSaving}
+              className="min-h-[44px] sm:min-h-0 px-gutter-md py-2 rounded-[8px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:opacity-90 font-label text-label-lg disabled:opacity-50"
             >
-              {initialTask ? 'Save Changes' : 'Brew Task'}
+              {isSaving ? 'Saving...' : 'Save Task'}
             </button>
-          </div>
+          </footer>
         </form>
       </div>
     </div>

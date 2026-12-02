@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Columns, List, Plus, Filter } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Task, Project, TaskCategory, TaskStatus } from '../services/taskService';
 import { TaskCard } from '../components/TaskCard';
 
@@ -11,54 +11,209 @@ interface MyTasksProps {
   onDeleteTask: (id: string) => void;
   onUpdateTaskStatus: (taskId: string, newStatus: TaskStatus) => void;
   searchQuery: string;
+  setSearchQuery?: (q: string) => void;
 }
 
-export function MyTasks({ tasks, projects, onOpenNewTaskModal, onEditTask, onDeleteTask, onUpdateTaskStatus, searchQuery }: MyTasksProps) {
-  const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
+const PRIORITY_RANK: Record<string, number> = {
+  Urgent: 0,
+  High: 1,
+  Medium: 2,
+  Low: 3,
+};
+
+export function MyTasks({
+  tasks,
+  onOpenNewTaskModal,
+  onEditTask,
+  onDeleteTask,
+  onUpdateTaskStatus,
+  searchQuery,
+  setSearchQuery,
+}: MyTasksProps) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const params = new URLSearchParams(location.search);
+  const urlFilter = params.get('filter'); // 'today' | 'completed' | null
+  const urlCategory = params.get('category');
+
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>(urlCategory || 'all');
   const [selectedPriorityFilter, setSelectedPriorityFilter] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<'due_date' | 'priority' | 'title'>('due_date');
+
+  useEffect(() => {
+    setSelectedCategoryFilter(urlCategory || 'all');
+  }, [urlCategory]);
 
   const categories: TaskCategory[] = ['Studies', 'Development', 'Personal', 'Other'];
+  const todayStr = new Date().toISOString().split('T')[0];
 
-  const filteredTasks = tasks.filter((t) => {
-    const matchesSearch = (t.title || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          (t.description || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          (t.tags || []).some(tag => tag.toLowerCase().includes(searchQuery.toLowerCase()));
-    const matchesCategory = selectedCategoryFilter === 'all' || t.category === selectedCategoryFilter;
-    const matchesPriority = selectedPriorityFilter === 'all' || t.priority === selectedPriorityFilter;
-    return matchesSearch && matchesCategory && matchesPriority;
-  });
+  const filteredTasks = tasks
+    .filter((t) => {
+      if (urlFilter === 'today' && (t.due_date !== todayStr || t.status === 'Completed')) {
+        return false;
+      }
+      if (urlFilter === 'completed' && t.status !== 'Completed') {
+        return false;
+      }
+      const matchesSearch =
+        (t.title || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (t.description || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (t.tags || []).some((tag) => tag.toLowerCase().includes(searchQuery.toLowerCase()));
+      const matchesCategory =
+        selectedCategoryFilter === 'all' || t.category === selectedCategoryFilter;
+      const matchesPriority =
+        selectedPriorityFilter === 'all' || t.priority === selectedPriorityFilter;
+      return matchesSearch && matchesCategory && matchesPriority;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'priority') {
+        return (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
+      }
+      if (sortBy === 'title') {
+        return (a.title || '').localeCompare(b.title || '');
+      }
+      return (a.due_date || '9999-12-31').localeCompare(b.due_date || '9999-12-31');
+    });
 
-  const columns: { id: TaskStatus; label: string; color: string }[] = [
-    { id: 'Pending', label: 'Pending', color: 'border-[#D6B99A]' },
-    { id: 'In Progress', label: 'In Progress', color: 'border-[#B88C65]' },
-    { id: 'Completed', label: 'Completed', color: 'border-emerald-600' },
-  ];
+  const handleCategoryChange = (cat: string) => {
+    setSelectedCategoryFilter(cat);
+    if (urlCategory) {
+      const next = new URLSearchParams(location.search);
+      if (cat === 'all') {
+        next.delete('category');
+      } else {
+        next.set('category', cat);
+      }
+      navigate(`/tasks${next.toString() ? `?${next.toString()}` : ''}`, { replace: true });
+    }
+  };
+
+  const hasActiveFilters =
+    selectedCategoryFilter !== 'all' ||
+    selectedPriorityFilter !== 'all' ||
+    Boolean(searchQuery.trim()) ||
+    Boolean(urlFilter);
+
+  const clearAllFilters = () => {
+    setSelectedCategoryFilter('all');
+    setSelectedPriorityFilter('all');
+    if (setSearchQuery) setSearchQuery('');
+    if (location.search) navigate('/tasks', { replace: true });
+  };
+
+  const pageTitle =
+    urlFilter === 'today'
+      ? 'Today'
+      : urlFilter === 'completed'
+      ? 'Completed Tasks'
+      : 'My Tasks';
+
+  const pageSubtitle =
+    urlFilter === 'today'
+      ? 'Tasks scheduled for today—take them one sip at a time.'
+      : urlFilter === 'completed'
+      ? 'Everything you have already brewed and finished.'
+      : 'Organize, filter, and brew through your priorities.';
 
   return (
-    <div className="space-y-6 animate-fadeIn text-[#3B281F] dark:text-[#F3E7D5]">
-      {/* Controls Bar */}
-      <div className="bg-[#FFF9F0] dark:bg-[#241A15] border border-[#D6B99A] dark:border-[#65452F] rounded-3xl p-4 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-          <div className="flex items-center gap-1.5 text-xs text-[#65452F] dark:text-[#D6B99A] font-bold">
-            <Filter className="w-3.5 h-3.5 text-[#B88C65]" />
-            <span>Café Filter:</span>
-          </div>
+    <div className="flex flex-col gap-gutter-md lg:gap-gutter-lg">
+      {/* Page Title & Primary Action */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+        <div>
+          <h1 className="font-display text-display-md-mobile lg:text-display-md text-light-on-surface dark:text-dark-on-surface">
+            {pageTitle}
+          </h1>
+          <p className="font-body text-body-sm sm:text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {pageSubtitle}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenNewTaskModal}
+          className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2 rounded-[8px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:opacity-90 transition-opacity shrink-0"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            add
+          </span>
+          <span className="font-label text-label-lg">Add Task</span>
+        </button>
+      </div>
+
+      {/* Mobile Search & Filter Chips (< sm) */}
+      <div className="flex sm:hidden flex-col gap-gutter-sm">
+        {setSearchQuery && (
+          <label className="relative flex items-center">
+            <span
+              className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant absolute left-3 pointer-events-none"
+              aria-hidden="true"
+            >
+              search
+            </span>
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search tasks..."
+              className="w-full min-h-[44px] rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface-container-low dark:bg-dark-surface-container-low pl-9 pr-3 py-2 text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant focus:border-caramel focus:outline-none"
+            />
+          </label>
+        )}
+        <div className="flex items-center gap-gutter-xs overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => handleCategoryChange('all')}
+            className={`px-3 py-1.5 rounded-full font-label text-label-md shrink-0 ${
+              selectedCategoryFilter === 'all'
+                ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                : 'bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline text-light-on-surface dark:text-dark-on-surface'
+            }`}
+          >
+            All ({tasks.length})
+          </button>
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => handleCategoryChange(cat)}
+              className={`px-3 py-1.5 rounded-full font-label text-label-md shrink-0 ${
+                selectedCategoryFilter === cat
+                  ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                  : 'bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline text-light-on-surface dark:text-dark-on-surface'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Filter & View Toolbar */}
+      <section
+        aria-label="Task filters and sorting"
+        className="bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline rounded-md p-gutter-md flex flex-wrap items-center justify-between gap-gutter-md"
+      >
+        <div className="flex flex-wrap items-center gap-gutter-sm">
           <select
+            aria-label="Filter by category"
             value={selectedCategoryFilter}
-            onChange={(e) => setSelectedCategoryFilter(e.target.value)}
-            className="bg-[#F3E7D5]/70 dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-3.5 py-2 text-xs text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none"
+            onChange={(e) => handleCategoryChange(e.target.value)}
+            className="hidden sm:block rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-1.5 font-label text-label-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:outline-none"
           >
             <option value="all">All Categories</option>
             {categories.map((cat) => (
-              <option key={cat} value={cat}>{cat}</option>
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
             ))}
           </select>
 
           <select
+            aria-label="Filter by priority"
             value={selectedPriorityFilter}
             onChange={(e) => setSelectedPriorityFilter(e.target.value)}
-            className="bg-[#F3E7D5]/70 dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-2xl px-3.5 py-2 text-xs text-[#3B281F] dark:text-[#FFF9F0] focus:outline-none"
+            className="rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-1.5 font-label text-label-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:outline-none"
           >
             <option value="all">All Priorities</option>
             <option value="Urgent">Urgent</option>
@@ -66,123 +221,116 @@ export function MyTasks({ tasks, projects, onOpenNewTaskModal, onEditTask, onDel
             <option value="Medium">Medium</option>
             <option value="Low">Low</option>
           </select>
-        </div>
 
-        <div className="flex items-center gap-3 w-full md:w-auto justify-end">
-          <div className="flex items-center p-1 bg-[#F3E7D5]/70 dark:bg-[#3B281F] rounded-2xl border border-[#D6B99A] dark:border-[#65452F]">
-            <button
-              onClick={() => setViewMode('kanban')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-xl transition-colors ${
-                viewMode === 'kanban' ? 'bg-[#65452F] text-[#FFF9F0] shadow-sm' : 'text-[#65452F] dark:text-[#D6B99A] hover:text-[#3B281F]'
-              }`}
-            >
-              <Columns className="w-3.5 h-3.5" />
-              <span>Kanban</span>
-            </button>
-            <button
-              onClick={() => setViewMode('list')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-xl transition-colors ${
-                viewMode === 'list' ? 'bg-[#65452F] text-[#FFF9F0] shadow-sm' : 'text-[#65452F] dark:text-[#D6B99A] hover:text-[#3B281F]'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" />
-              <span>List</span>
-            </button>
-          </div>
-
-          <button
-            onClick={onOpenNewTaskModal}
-            className="flex items-center gap-1.5 px-5 py-2.5 bg-[#65452F] hover:bg-[#3B281F] text-[#FFF9F0] rounded-2xl text-xs font-bold shadow-lg shadow-[#65452F]/20 transition-colors whitespace-nowrap"
+          <select
+            aria-label="Sort tasks"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'due_date' | 'priority' | 'title')}
+            className="rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface px-3 py-1.5 font-label text-label-md text-light-on-surface dark:text-dark-on-surface focus:border-caramel focus:outline-none"
           >
-            <Plus className="w-3.5 h-3.5 text-[#B88C65]" />
-            <span>New Task</span>
-          </button>
+            <option value="due_date">Sort: Due Date</option>
+            <option value="priority">Sort: Priority</option>
+            <option value="title">Sort: Title (A–Z)</option>
+          </select>
         </div>
-      </div>
 
-      {/* Kanban Board View */}
-      {viewMode === 'kanban' ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
-          {columns.map((col) => {
-            const colTasks = filteredTasks.filter((t) => t.status === col.id);
-            return (
-              <div key={col.id} className="bg-[#FFF9F0]/60 dark:bg-[#241A15]/60 border border-[#D6B99A] dark:border-[#65452F] rounded-3xl p-4 flex flex-col min-h-[500px]">
-                <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#D6B99A]/40 dark:border-[#65452F]/40">
-                  <div className="flex items-center gap-2">
-                    <div className={`w-3 h-3 rounded-full border-2 ${col.color}`} />
-                    <h3 className="text-xs font-extrabold text-[#3B281F] dark:text-[#FFF9F0] uppercase tracking-wider">{col.label}</h3>
-                  </div>
-                  <span className="text-xs font-mono font-bold bg-[#D6B99A]/30 dark:bg-[#3B281F] px-2.5 py-0.5 rounded-full text-[#65452F] dark:text-[#D6B99A]">
-                    {colTasks.length}
-                  </span>
-                </div>
-
-                <div className="space-y-3.5 flex-1">
-                  {colTasks.map((task) => (
-                    <TaskCard
-                      key={task.id}
-                      task={task}
-                      onEdit={onEditTask}
-                      onDelete={onDeleteTask}
-                    />
-                  ))}
-                  {colTasks.length === 0 && (
-                    <div className="h-32 flex items-center justify-center border-2 border-dashed border-[#D6B99A] dark:border-[#65452F] rounded-2xl text-xs text-[#65452F]/60 dark:text-[#D6B99A]/60 font-medium">
-                      No tasks in {col.label} 🐾
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        /* List View */
-        <div className="bg-[#FFF9F0] dark:bg-[#241A15] border border-[#D6B99A] dark:border-[#65452F] rounded-3xl overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[#F3E7D5] dark:bg-[#3B281F] border-b border-[#D6B99A] dark:border-[#65452F] text-[#65452F] dark:text-[#D6B99A] uppercase tracking-wider font-bold">
-                  <th className="p-4">Task Title</th>
-                  <th className="p-4">Category</th>
-                  <th className="p-4">Status</th>
-                  <th className="p-4">Priority</th>
-                  <th className="p-4">Due Date</th>
-                  <th className="p-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#D6B99A]/30 dark:divide-[#65452F]/40">
-                {filteredTasks.map((task) => (
-                  <tr key={task.id} className="hover:bg-[#F3E7D5]/40 dark:hover:bg-[#3B281F]/40 transition-colors">
-                    <td className="p-4 font-bold text-[#3B281F] dark:text-white">{task.title}</td>
-                    <td className="p-4">
-                      <span className="px-2.5 py-1 bg-[#D6B99A]/30 dark:bg-[#65452F]/60 text-[#3B281F] dark:text-[#D6B99A] rounded-lg font-semibold">
-                        {task.category}
-                      </span>
-                    </td>
-                    <td className="p-4">
-                      <select
-                        value={task.status}
-                        onChange={(e) => onUpdateTaskStatus(task.id, e.target.value as TaskStatus)}
-                        className="bg-[#F3E7D5] dark:bg-[#3B281F] border border-[#D6B99A] dark:border-[#65452F] rounded-xl px-2.5 py-1.5 text-xs text-[#3B281F] dark:text-slate-200 focus:outline-none"
-                      >
-                        <option value="Pending">Pending</option>
-                        <option value="In Progress">In Progress</option>
-                        <option value="Completed">Completed</option>
-                      </select>
-                    </td>
-                    <td className="p-4 font-semibold text-[#65452F] dark:text-slate-300">{task.priority}</td>
-                    <td className="p-4 font-mono tabular-nums text-[#65452F] dark:text-slate-400">{task.due_date}</td>
-                    <td className="p-4 text-right space-x-3">
-                      <button onClick={() => onEditTask(task)} className="text-[#B88C65] font-bold hover:underline">Edit</button>
-                      <button onClick={() => onDeleteTask(task.id)} className="text-rose-700 dark:text-rose-400 font-bold hover:underline">Delete</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="flex items-center gap-gutter-sm">
+          <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+            Showing {filteredTasks.length} of {tasks.length}
+          </span>
+          <div
+            className="inline-flex rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface p-0.5"
+            role="group"
+            aria-label="View mode"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              aria-label="List view"
+              className={`p-1.5 rounded-sm transition-colors ${
+                viewMode === 'list'
+                  ? 'bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                view_list
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              aria-label="Grid view"
+              className={`p-1.5 rounded-sm transition-colors ${
+                viewMode === 'grid'
+                  ? 'bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                grid_view
+              </span>
+            </button>
           </div>
         </div>
+      </section>
+
+      {/* Empty State or Task List/Grid */}
+      {filteredTasks.length === 0 ? (
+        <section className="bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline rounded-md p-gutter-xl flex flex-col items-center text-center gap-gutter-md">
+          <img
+            src="/src/assets/images/empty_cafe_table.png"
+            alt="Clean café table with coffee cup and notebook"
+            className="w-48 h-36 object-cover rounded-md border border-light-outline dark:border-dark-outline"
+          />
+          <div className="max-w-md flex flex-col gap-gutter-xs">
+            <h2 className="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">
+              Your table is clear. Time to add something new!
+            </h2>
+            <p className="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {hasActiveFilters
+                ? 'No tasks match your current filters. Clear your filters or start a fresh task.'
+                : 'Start your café session by adding your first task.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-gutter-sm">
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="px-gutter-md py-2 rounded-[8px] border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-label text-label-lg hover:bg-light-surface-container dark:hover:bg-dark-surface-container"
+              >
+                Clear filters
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenNewTaskModal}
+              className="inline-flex items-center gap-gutter-sm px-gutter-md py-2 rounded-[8px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:opacity-90"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                add
+              </span>
+              <span className="font-label text-label-lg">Add Task</span>
+            </button>
+          </div>
+        </section>
+      ) : (
+        <section
+          className={`grid gap-gutter-sm ${
+            viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
+          }`}
+        >
+          {filteredTasks.map((task) => (
+            <TaskCard
+              key={task.id}
+              task={task}
+              onEdit={onEditTask}
+              onDelete={onDeleteTask}
+              onUpdateStatus={onUpdateTaskStatus}
+            />
+          ))}
+        </section>
       )}
     </div>
   );

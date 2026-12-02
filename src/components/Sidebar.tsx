@@ -1,87 +1,152 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, CheckSquare, FolderKanban, BarChart3, LogOut, Coffee } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { Task } from '../services/taskService';
 
-export function Sidebar() {
+interface SidebarProps {
+  tasks: Task[];
+}
+
+export function Sidebar({ tasks }: SidebarProps) {
   const { user, signOut } = useAuth();
+  const location = useLocation();
+  const searchParams = new URLSearchParams(location.search);
+  const currentFilter = searchParams.get('filter');
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  const activeCount = tasks.filter((t) => t.status !== 'Completed').length;
+  const todayCount = tasks.filter((t) => t.due_date === todayStr && t.status !== 'Completed').length;
+
+  const isPathActive = (path: string, filter?: string) => {
+    if (filter) {
+      return location.pathname === path && currentFilter === filter;
+    }
+    if (path === '/tasks') {
+      return location.pathname === '/tasks' && !currentFilter;
+    }
+    return location.pathname === path;
+  };
 
   const navItems = [
-    { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-    { to: '/tasks', label: 'My Tasks', icon: CheckSquare },
-    { to: '/projects', label: 'Projects', icon: FolderKanban },
-    { to: '/progress', label: 'Progress', icon: BarChart3 },
+    { to: '/', label: 'Dashboard', icon: 'dashboard', active: isPathActive('/') },
+    {
+      to: '/tasks',
+      label: 'My Tasks',
+      icon: 'checklist',
+      badge: activeCount,
+      badgePill: true,
+      active: isPathActive('/tasks'),
+    },
+    {
+      to: '/tasks?filter=today',
+      label: 'Today',
+      icon: 'today',
+      badge: todayCount,
+      badgePill: false,
+      active: isPathActive('/tasks', 'today'),
+    },
+    { to: '/upcoming', label: 'Upcoming', icon: 'calendar_month', active: isPathActive('/upcoming') },
+    {
+      to: '/tasks?filter=completed',
+      label: 'Completed',
+      icon: 'task_alt',
+      active: isPathActive('/tasks', 'completed'),
+    },
+    { to: '/categories', label: 'Categories', icon: 'sell', active: isPathActive('/categories') },
+    { to: '/settings', label: 'Settings', icon: 'settings', active: isPathActive('/settings') },
   ];
 
   return (
-    <aside className="w-64 bg-[#3B281F] border-r border-[#65452F]/40 flex flex-col h-screen sticky top-0 shrink-0 select-none text-[#F3E7D5]">
-      {/* Brand Header */}
-      <div className="h-20 flex items-center px-6 border-b border-[#65452F]/40 gap-3">
-        <div className="w-10 h-10 rounded-2xl bg-[#B88C65] flex items-center justify-center text-[#3B281F] font-extrabold shadow-lg shadow-[#3B281F]/30 text-lg">
-          🐾
-        </div>
-        <div>
-          <h1 className="font-extrabold text-[#FFF9F0] tracking-tight leading-none text-base">TaskFlow</h1>
-          <span className="text-[11px] text-[#D6B99A] font-medium">Cozy Cat Café Edition</span>
-        </div>
-      </div>
+    <aside className="hidden lg:flex lg:w-64 shrink-0 bg-light-surface-container dark:bg-dark-surface-container border-r border-light-outline dark:border-dark-outline min-h-screen flex-col justify-between p-gutter-lg select-none">
+      <div className="flex flex-col gap-gutter-xl">
+        {/* Brand Logo */}
+        <Link to="/" className="flex items-center gap-gutter-sm group">
+          <div className="w-9 h-9 rounded-[8px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+              local_cafe
+            </span>
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface truncate">
+              TaskFlow
+            </span>
+            <span className="font-body text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+              A little café for your busy mind.
+            </span>
+          </div>
+        </Link>
 
-      {/* Navigation Links */}
-      <div className="flex-1 py-6 px-4 space-y-1.5 overflow-y-auto">
-        <div className="px-3 pb-2 text-[11px] font-bold text-[#D6B99A]/70 uppercase tracking-wider">
-          Café Menu
-        </div>
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
+        {/* Navigation */}
+        <nav aria-label="Main navigation" className="flex flex-col gap-gutter-xs">
+          {navItems.map((item) => (
+            <Link
+              key={item.label}
               to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                `w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-sm font-medium transition-all ${
-                  isActive
-                    ? 'bg-[#65452F] text-[#FFF9F0] shadow-md border border-[#B88C65]/30'
-                    : 'text-[#D6B99A] hover:bg-[#65452F]/40 hover:text-[#FFF9F0]'
-                }`
-              }
+              aria-current={item.active ? 'page' : undefined}
+              className={`flex items-center justify-between px-3 py-2 rounded-[8px] transition-colors ${item.active
+                  ? 'bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface border border-light-outline dark:border-dark-outline'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high border border-transparent'
+                }`}
             >
-              {({ isActive }) => (
-                <>
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-[#B88C65]' : 'text-[#D6B99A]/70'}`} />
-                  <span>{item.label}</span>
-                </>
-              )}
-            </NavLink>
-          );
-        })}
-
-        {/* Café Mascot Box */}
-        <div className="mt-8 mx-2 p-4 rounded-2xl bg-[#65452F]/30 border border-[#B88C65]/30 text-center space-y-2">
-          <div className="w-16 h-16 mx-auto rounded-full overflow-hidden border-2 border-[#B88C65]">
-            <img src="/src/assets/images/cat_cafe_mascot_1795509148972.jpg" alt="Café Cat" className="w-full h-full object-cover" />
-          </div>
-          <p className="text-xs font-semibold text-[#FFF9F0]">"A little café for your busy mind."</p>
-          <span className="text-[10px] text-[#D6B99A] block">Brewing productivity & purrs ☕</span>
-        </div>
+              <span className="flex items-center gap-gutter-sm">
+                <span
+                  className={`material-symbols-outlined text-[19px] ${item.active ? 'text-light-primary dark:text-dark-primary' : ''
+                    }`}
+                  aria-hidden="true"
+                >
+                  {item.icon}
+                </span>
+                <span className="font-label text-label-lg">{item.label}</span>
+              </span>
+              {typeof item.badge === 'number' &&
+                (item.badgePill ? (
+                  <span
+                    role="status"
+                    className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface border border-light-outline dark:border-dark-outline font-label text-label-sm tabular-nums"
+                  >
+                    {item.badge}
+                  </span>
+                ) : (
+                  <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                    {item.badge}
+                  </span>
+                ))}
+            </Link>
+          ))}
+        </nav>
       </div>
 
-      {/* User Profile Footer */}
+      {/* User Profile */}
       {user && (
-        <div className="p-4 border-t border-[#65452F]/40 bg-[#3B281F]/80 flex items-center justify-between">
-          <div className="flex items-center gap-3 overflow-hidden">
-            <img src={user.avatar} alt={user.name} className="w-9 h-9 rounded-full object-cover border border-[#B88C65] shrink-0" />
-            <div className="overflow-hidden">
-              <h4 className="text-sm font-semibold text-[#FFF9F0] truncate">{user.name}</h4>
-              <p className="text-xs text-[#D6B99A] truncate">{user.email}</p>
+        <div className="pt-gutter-md border-t border-light-outline dark:border-dark-outline flex items-center justify-between gap-gutter-sm">
+          <Link to="/settings" className="flex items-center gap-gutter-sm min-w-0 flex-1">
+            <img
+              src={user.avatar}
+              alt={user.name}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = '/src/assets/images/cat_cafe_mascot_1795509148972.jpg';
+              }}
+              className="w-9 h-9 rounded-full object-cover border border-light-outline dark:border-dark-outline shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="font-title text-label-lg text-light-on-surface dark:text-dark-on-surface truncate">
+                {user.name}
+              </p>
+              <p className="font-body text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                {user.role}
+              </p>
             </div>
-          </div>
+          </Link>
           <button
+            type="button"
             onClick={signOut}
-            title="Log Out"
-            className="p-2 text-[#D6B99A] hover:text-rose-300 rounded-xl hover:bg-[#65452F]/50 transition-colors"
+            title="Sign Out"
+            aria-label="Sign Out"
+            className="p-1.5 rounded-[8px] text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-error hover:bg-error-container/60 transition-colors shrink-0"
           >
-            <LogOut className="w-4 h-4" />
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              logout
+            </span>
           </button>
         </div>
       )}

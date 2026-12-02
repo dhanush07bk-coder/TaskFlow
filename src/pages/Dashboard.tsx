@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { CheckCircle2, Clock, AlertCircle, FolderKanban, ArrowUpRight, Plus, Sparkles, CheckSquare, Calendar as CalendarIcon, Coffee } from 'lucide-react';
-import { StatsCard } from '../components/StatsCard';
-import { Task, Project } from '../services/taskService';
+import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { StatsCard } from '../components/StatsCard';
+import { TaskCard } from '../components/TaskCard';
+import { Task, Project, TaskCategory, TaskStatus } from '../services/taskService';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 
@@ -11,19 +11,27 @@ interface DashboardProps {
   projects: Project[];
   onOpenNewTaskModal: () => void;
   onSelectTask: (task: Task) => void;
+  onDeleteTask: (id: string) => void;
+  onUpdateTaskStatus: (taskId: string, newStatus: TaskStatus) => void;
   onRefreshTasks: () => void;
 }
 
-export function Dashboard({ tasks, projects, onOpenNewTaskModal, onSelectTask, onRefreshTasks }: DashboardProps) {
-  const { user } = useAuth();
-  const [currentTime, setCurrentTime] = useState(new Date());
-  const [calendarMonth, setCalendarMonth] = useState(new Date());
+const CATEGORY_DOTS: { category: TaskCategory; dotClass: string }[] = [
+  { category: 'Studies', dotClass: 'bg-info' },
+  { category: 'Development', dotClass: 'bg-light-secondary dark:bg-dark-secondary' },
+  { category: 'Personal', dotClass: 'bg-caramel' },
+  { category: 'Other', dotClass: 'bg-muted-coffee' },
+];
 
-  // Live clock updating every second
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+export function Dashboard({
+  tasks,
+  onOpenNewTaskModal,
+  onSelectTask,
+  onDeleteTask,
+  onUpdateTaskStatus,
+  onRefreshTasks,
+}: DashboardProps) {
+  const { user } = useAuth();
 
   // Supabase Realtime Subscription
   useEffect(() => {
@@ -49,229 +57,244 @@ export function Dashboard({ tasks, projects, onOpenNewTaskModal, onSelectTask, o
     };
   }, [user, onRefreshTasks]);
 
-  // Greeting based on time of day
-  const getGreeting = () => {
-    const hour = currentTime.getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
-  };
+  const now = new Date();
+  const todayStr = now.toISOString().split('T')[0];
+  const mobileDateStr = now.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const firstName = user?.name?.split(' ')[0] || 'Friend';
 
-  const displayName = user?.name || user?.email?.split('@')[0] || 'Friend';
-
-  // Statistics
   const totalTasks = tasks.length;
   const completedCount = tasks.filter((t) => t.status === 'Completed').length;
-  const inProgressCount = tasks.filter((t) => t.status === 'In Progress').length;
-  const pendingCount = tasks.filter((t) => t.status === 'Pending').length;
-  const urgentCount = tasks.filter((t) => t.priority === 'Urgent' && t.status !== 'Completed').length;
+  const pendingCount = tasks.filter((t) => t.status !== 'Completed').length;
+  const overdueCount = tasks.filter(
+    (t) => t.due_date && t.due_date < todayStr && t.status !== 'Completed'
+  ).length;
   const completionRate = totalTasks > 0 ? Math.round((completedCount / totalTasks) * 100) : 0;
 
-  const todayStr = currentTime.toISOString().split('T')[0];
-  const todaysTasks = tasks.filter((t) => t.due_date === todayStr && t.status !== 'Completed');
-  const recentTasks = [...tasks].sort((a, b) => new Date(b.created_at || '').getTime() - new Date(a.created_at || '').getTime()).slice(0, 5);
+  const todaysActiveTasks = tasks.filter(
+    (t) => t.due_date === todayStr && t.status !== 'Completed'
+  );
+  const focusTasks =
+    todaysActiveTasks.length > 0
+      ? todaysActiveTasks.slice(0, 5)
+      : [...tasks]
+          .sort((a, b) => {
+            if (a.status === 'Completed' && b.status !== 'Completed') return 1;
+            if (a.status !== 'Completed' && b.status === 'Completed') return -1;
+            return (a.due_date || '9999-12-31').localeCompare(b.due_date || '9999-12-31');
+          })
+          .slice(0, 5);
 
-  // Calendar helpers
-  const year = calendarMonth.getFullYear();
-  const month = calendarMonth.getMonth();
-  const firstDayOfMonth = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const upcomingDeadlines = [...tasks]
+    .filter((t) => t.status !== 'Completed' && t.due_date)
+    .sort((a, b) => a.due_date.localeCompare(b.due_date))
+    .slice(0, 4);
 
-  const taskDates = new Set(tasks.filter(t => t.due_date).map(t => t.due_date));
+  const activeCategoryCount = new Set(tasks.map((t) => t.category)).size || 4;
 
   return (
-    <div className="space-y-8 animate-fadeIn text-[#3B281F] dark:text-[#F3E7D5]">
-      {/* Café Greeting Banner */}
-      <div className="bg-gradient-to-r from-[#65452F] to-[#3B281F] border border-[#B88C65]/40 rounded-3xl p-8 shadow-2xl relative overflow-hidden flex flex-col md:flex-row justify-between items-start md:items-center gap-6 text-[#FFF9F0]">
-        <div className="absolute -right-10 -bottom-10 w-64 h-64 bg-[#B88C65]/20 rounded-full blur-3xl pointer-events-none" />
-        
-        <div className="relative z-10 flex items-center gap-5">
-          <div className="w-20 h-20 rounded-2xl overflow-hidden border-2 border-[#B88C65] shrink-0 shadow-lg bg-[#FFF9F0]">
-            <img src="/src/assets/images/cat_cafe_mascot_1795509148972.jpg" alt="Café Cat" className="w-full h-full object-cover" />
-          </div>
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#B88C65]/30 border border-[#B88C65]/50 rounded-full text-xs font-semibold text-[#FFF9F0]">
-              <Coffee className="w-3.5 h-3.5 text-amber-300" />
-              <span>{currentTime.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} · {currentTime.toLocaleTimeString()}</span>
-            </div>
-            <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight text-[#FFF9F0]">
-              {getGreeting()}, {displayName}! ☕
-            </h2>
-            <p className="text-[#D6B99A] text-xs max-w-xl">
-              "Freshly brewed tasks & cozy moments. You have <span className="font-bold text-[#FFF9F0] underline">{todaysTasks.length} tasks</span> scheduled for today."
-            </p>
-          </div>
+    <div className="flex flex-col gap-gutter-md lg:gap-gutter-lg">
+      {/* Welcome Banner */}
+      <section className="bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline rounded-md p-gutter-md lg:p-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+        <div className="flex flex-col gap-gutter-xs max-w-prose">
+          <p className="lg:hidden font-body text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+            {mobileDateStr}
+          </p>
+          <h1 className="font-display text-display-md-mobile lg:text-display-md text-light-on-surface dark:text-dark-on-surface">
+            Welcome back, {firstName}!
+          </h1>
+          <p className="font-body text-body-sm sm:text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+            Your morning brew is ready. You have{' '}
+            <span className="font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums">
+              {todaysActiveTasks.length}
+            </span>{' '}
+            {todaysActiveTasks.length === 1 ? 'task' : 'tasks'} lined up for today—steady progress beats rushing.
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={onOpenNewTaskModal}
+          className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded-[8px] bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary hover:opacity-90 transition-opacity shrink-0"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            add
+          </span>
+          <span className="font-label text-label-lg">Add Task</span>
+        </button>
+      </section>
 
-        <div className="relative z-10 flex items-center gap-3">
-          <button
-            onClick={onOpenNewTaskModal}
-            className="px-5 py-3 bg-[#B88C65] hover:bg-[#79543C] text-[#FFF9F0] font-bold text-xs rounded-2xl shadow-lg transition-all flex items-center gap-2 whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Brew Task</span>
-          </button>
-          <Link
-            to="/tasks"
-            className="px-5 py-3 bg-[#3B281F]/80 hover:bg-[#3B281F] text-[#FFF9F0] font-bold text-xs rounded-2xl border border-[#B88C65]/40 transition-all flex items-center gap-2 whitespace-nowrap"
-          >
-            <span>Task Journal</span>
-            <ArrowUpRight className="w-4 h-4" />
-          </Link>
-        </div>
-      </div>
-
-      {/* KPI Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+      {/* Statistics Grid */}
+      <section aria-label="Task statistics" className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-sm sm:gap-gutter-md items-stretch">
         <StatsCard
-          title="Daily Completion"
-          value={`${completionRate}%`}
-          change={`${completedCount} of ${totalTasks} done`}
-          isPositive={true}
-          icon={CheckCircle2}
-          iconColor="bg-emerald-700 shadow-lg shadow-emerald-700/30"
+          title="Total tasks"
+          value={totalTasks}
+          subtitle={`Across ${activeCategoryCount} categories`}
+          iconName="inventory_2"
         />
         <StatsCard
-          title="In Progress"
-          value={inProgressCount}
-          change="Currently brewing"
-          isPositive={true}
-          icon={Clock}
-          iconColor="bg-[#65452F] shadow-lg shadow-[#65452F]/30"
+          title="Completed tasks"
+          value={completedCount}
+          subtitle={totalTasks > 0 ? `${completionRate}% of all tasks` : 'Ready to brew'}
+          subtitleTone="secondary"
+          iconName="check_circle"
+          iconClassName="text-light-secondary dark:text-dark-secondary"
         />
         <StatsCard
-          title="Pending Tasks"
+          title="Pending tasks"
           value={pendingCount}
-          change="Waiting on deck"
-          isPositive={true}
-          icon={FolderKanban}
-          iconColor="bg-[#B88C65] shadow-lg shadow-[#B88C65]/30"
+          subtitle={overdueCount > 0 ? `${overdueCount} overdue item${overdueCount > 1 ? 's' : ''}` : 'All on schedule'}
+          subtitleTone={overdueCount > 0 ? 'error' : 'default'}
+          iconName="schedule"
+          iconClassName="text-caramel dark:text-dark-primary"
         />
         <StatsCard
-          title="Urgent Attention"
-          value={urgentCount}
-          change={urgentCount > 0 ? 'High priority' : 'All cozy'}
-          isPositive={urgentCount === 0}
-          icon={AlertCircle}
-          iconColor="bg-rose-700 shadow-lg shadow-rose-700/30"
+          title="Productivity progress"
+          value={`${completionRate}%`}
+          iconName="trending_up"
+          iconClassName="text-light-secondary dark:text-dark-secondary"
+          progressPercent={completionRate}
         />
-      </div>
+      </section>
 
-      {/* Main Content Split: Recent Tasks & Compact Calendar */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Recent Tasks */}
-        <div className="lg:col-span-2 bg-[#FFF9F0] dark:bg-[#241A15] border border-[#D6B99A] dark:border-[#65452F] rounded-3xl p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-6">
-            <h3 className="text-base font-bold text-[#3B281F] dark:text-[#FFF9F0]">Today's Café Agenda</h3>
+      {/* Main Split: Today's Focus + Upcoming Deadlines & Categories */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-start">
+        {/* Today's Focus */}
+        <section className="lg:col-span-2 flex flex-col gap-gutter-md">
+          <div className="flex items-center justify-between">
+            <h2 className="font-headline text-headline-lg-mobile lg:text-headline-md text-light-on-surface dark:text-dark-on-surface">
+              Today&apos;s focus
+            </h2>
             <Link
               to="/tasks"
-              className="text-xs font-semibold text-[#65452F] dark:text-[#D6B99A] hover:underline"
+              className="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline"
             >
-              View All Tasks →
+              View all tasks
             </Link>
           </div>
-          <div className="space-y-3">
-            {recentTasks.map((task) => {
-              const project = projects.find((p) => p.id === task.projectId);
-              return (
-                <div
+
+          {focusTasks.length === 0 ? (
+            <div className="bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline rounded-md p-gutter-xl text-center flex flex-col items-center gap-gutter-sm">
+              <span className="material-symbols-outlined text-[32px] text-caramel" aria-hidden="true">
+                local_cafe
+              </span>
+              <p className="font-headline text-headline-sm">Your café table is clear.</p>
+              <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Add your first task to start tracking today&apos;s focus.
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-gutter-sm">
+              {focusTasks.map((task) => (
+                <TaskCard
                   key={task.id}
-                  onClick={() => onSelectTask(task)}
-                  className="p-4 rounded-2xl border border-[#D6B99A]/50 dark:border-[#65452F]/50 hover:border-[#B88C65] bg-[#F3E7D5]/40 dark:bg-[#3B281F]/40 cursor-pointer transition-all flex items-center justify-between gap-4"
-                >
-                  <div className="flex items-center gap-3.5 overflow-hidden">
-                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${task.status === 'Completed' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-[#D6B99A]/40 text-[#65452F] dark:bg-[#65452F]'}`}>
-                      <CheckSquare className="w-4 h-4" />
-                    </div>
-                    <div className="overflow-hidden">
-                      <h4 className="text-sm font-semibold text-[#3B281F] dark:text-white truncate">{task.title}</h4>
-                      <div className="flex items-center gap-2 text-xs text-[#65452F]/70 dark:text-[#D6B99A] mt-0.5">
-                        <span className="font-medium text-[#65452F] dark:text-[#B88C65]">{project?.name || task.category}</span>
-                        <span>·</span>
-                        <span className="font-mono tabular-nums">{task.due_date}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className={`text-[11px] font-medium px-2.5 py-1 rounded-full ${
-                      task.status === 'Completed' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300' :
-                      task.status === 'In Progress' ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300' :
-                      'bg-[#D6B99A]/30 text-[#65452F] dark:bg-slate-800 dark:text-slate-300 border border-[#D6B99A]'
-                    }`}>
-                      {task.status}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Compact Monthly Calendar */}
-        <div className="bg-[#FFF9F0] dark:bg-[#241A15] border border-[#D6B99A] dark:border-[#65452F] rounded-3xl p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-[#3B281F] dark:text-[#FFF9F0] flex items-center gap-2">
-                <CalendarIcon className="w-4 h-4 text-[#B88C65]" />
-                <span>{monthNames[month]} {year}</span>
-              </h3>
-              <div className="flex gap-1">
-                <button
-                  onClick={() => setCalendarMonth(new Date(year, month - 1, 1))}
-                  className="px-2.5 py-1 rounded-xl bg-[#D6B99A]/30 dark:bg-[#65452F] text-xs font-bold hover:bg-[#B88C65] hover:text-white transition-colors"
-                >
-                  ‹
-                </button>
-                <button
-                  onClick={() => setCalendarMonth(new Date(year, month + 1, 1))}
-                  className="px-2.5 py-1 rounded-xl bg-[#D6B99A]/30 dark:bg-[#65452F] text-xs font-bold hover:bg-[#B88C65] hover:text-white transition-colors"
-                >
-                  ›
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-7 gap-1 text-center text-xs font-bold text-[#65452F] dark:text-[#D6B99A] mb-2">
-              <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
-            </div>
-
-            <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
-              {Array.from({ length: firstDayOfMonth }).map((_, i) => (
-                <div key={`empty-${i}`} />
+                  task={task}
+                  onEdit={onSelectTask}
+                  onDelete={onDeleteTask}
+                  onUpdateStatus={onUpdateTaskStatus}
+                />
               ))}
-              {Array.from({ length: daysInMonth }).map((_, i) => {
-                const dayNum = i + 1;
-                const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-                const isToday = dateStr === todayStr;
-                const hasTask = taskDates.has(dateStr);
+            </div>
+          )}
+        </section>
 
+        {/* Right Column: Upcoming Deadlines & Categories */}
+        <aside className="flex flex-col gap-gutter-lg">
+          <section className="bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between">
+              <h2 className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">
+                Upcoming deadlines
+              </h2>
+              <Link
+                to="/upcoming"
+                className="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline"
+              >
+                Calendar
+              </Link>
+            </div>
+            {upcomingDeadlines.length === 0 ? (
+              <p className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                No upcoming deadlines scheduled.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-gutter-sm">
+                {upcomingDeadlines.map((task, idx) => {
+                  const d = new Date(`${task.due_date}T00:00:00`);
+                  const dateLabel = Number.isNaN(d.getTime())
+                    ? task.due_date
+                    : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+                  const isLast = idx === upcomingDeadlines.length - 1;
+                  return (
+                    <li
+                      key={task.id}
+                      onClick={() => onSelectTask(task)}
+                      className={`flex items-center justify-between py-2 cursor-pointer hover:opacity-80 ${
+                        isLast ? '' : 'border-b border-light-outline-variant dark:border-dark-outline-variant'
+                      }`}
+                    >
+                      <div className="min-w-0 pr-2">
+                        <p className="font-title text-body-md text-light-on-surface dark:text-dark-on-surface truncate">
+                          {task.title}
+                        </p>
+                        <p className="font-body text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          {task.category}
+                        </p>
+                      </div>
+                      <span
+                        className={`font-label text-label-md tabular-nums shrink-0 ${
+                          task.due_date < todayStr
+                            ? 'text-error'
+                            : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                        }`}
+                      >
+                        {dateLabel}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between">
+              <h2 className="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">
+                Categories
+              </h2>
+              <Link
+                to="/categories"
+                className="font-label text-label-md text-light-primary dark:text-dark-primary hover:underline"
+              >
+                Manage
+              </Link>
+            </div>
+            <div className="flex flex-col gap-gutter-sm">
+              {CATEGORY_DOTS.map(({ category, dotClass }) => {
+                const count = tasks.filter(
+                  (t) => t.category === category && t.status !== 'Completed'
+                ).length;
                 return (
-                  <div
-                    key={dayNum}
-                    className={`h-8 flex flex-col items-center justify-center rounded-xl font-mono text-xs relative ${
-                      isToday
-                        ? 'bg-[#B88C65] text-[#FFF9F0] font-bold shadow-md'
-                        : hasTask
-                        ? 'bg-[#D6B99A]/50 dark:bg-[#65452F]/60 text-[#3B281F] dark:text-[#FFF9F0] font-semibold'
-                        : 'text-[#65452F] dark:text-slate-400 hover:bg-[#D6B99A]/20'
-                    }`}
+                  <Link
+                    key={category}
+                    to={`/tasks?category=${encodeURIComponent(category)}`}
+                    className="flex items-center justify-between text-body-sm hover:opacity-80"
                   >
-                    <span>{dayNum}</span>
-                    {hasTask && !isToday && (
-                      <span className="w-1 h-1 bg-[#B88C65] rounded-full absolute bottom-1" />
-                    )}
-                  </div>
+                    <span className="flex items-center gap-gutter-sm">
+                      <span className={`w-2.5 h-2.5 rounded-full ${dotClass}`} />
+                      <span>{category}</span>
+                    </span>
+                    <span className="font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                      {count} active
+                    </span>
+                  </Link>
                 );
               })}
             </div>
-          </div>
-
-          <div className="pt-4 border-t border-[#D6B99A]/30 dark:border-[#65452F]/40 flex items-center justify-between text-[11px] text-[#65452F] dark:text-[#D6B99A]">
-            <span>Highlighted = Scheduled Tasks</span>
-            <span className="font-semibold">{tasks.length} total tasks</span>
-          </div>
-        </div>
+          </section>
+        </aside>
       </div>
     </div>
   );

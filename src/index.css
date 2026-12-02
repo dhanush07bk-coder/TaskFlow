@@ -1,26 +1,193 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  /* Brand & Semantic Colors */
+  --color-warm-cream: #F7F3EC;
+  --color-soft-latte: #EAE0D2;
+  --color-espresso: #30231D;
+  --color-muted-coffee: #78685A;
+  --color-caramel: #A77B52;
+  --color-sage-green: #87947A;
+  --color-warm-beige: #DED2C3;
+
+  --color-error: #A43B2F;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FFEDEA;
+  --color-on-error-container: #410000;
+
+  --color-success: #3F4A35;
+  --color-on-success: #FFFFFF;
+  --color-success-container: #E8F5D7;
+  --color-on-success-container: #141E0C;
+
+  --color-warning: #7D5630;
+  --color-on-warning: #FFFFFF;
+  --color-warning-container: #FFEEE1;
+  --color-on-warning-container: #2D1600;
+
+  --color-info: #396475;
+  --color-on-info: #FFFFFF;
+  --color-info-container: #DFF4FF;
+  --color-on-info-container: #001F29;
+
+  /* Light (Warm Cream) Surface Tokens */
+  --color-light-primary: #7D5630;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #FFDCBF;
+  --color-light-on-primary-container: #2D1600;
+  --color-light-secondary: #56624B;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #E8F5D7;
+  --color-light-on-secondary-container: #141E0C;
+  --color-light-surface: #F7F3EC;
+  --color-light-surface-container-low: #FBF9F5;
+  --color-light-surface-container: #EAE0D2;
+  --color-light-surface-container-high: #E2D6C5;
+  --color-light-on-surface: #30231D;
+  --color-light-on-surface-variant: #6B5C4E;
+  --color-light-outline: #DED2C3;
+  --color-light-outline-variant: #EBE2D6;
+
+  /* Dark (Dark Coffee Roast) Surface Tokens */
+  --color-dark-primary: #D2A276;
+  --color-dark-on-primary: #2D1600;
+  --color-dark-primary-container: #623F1B;
+  --color-dark-on-primary-container: #FFDCBF;
+  --color-dark-secondary: #A2B094;
+  --color-dark-on-secondary: #141E0C;
+  --color-dark-secondary-container: #3F4A35;
+  --color-dark-on-secondary-container: #E8F5D7;
+  --color-dark-surface: #1C1512;
+  --color-dark-surface-container-low: #241C18;
+  --color-dark-surface-container: #2E241F;
+  --color-dark-surface-container-high: #3A2E27;
+  --color-dark-on-surface: #F4DFCD;
+  --color-dark-on-surface-variant: #BBA898;
+  --color-dark-outline: #50453B;
+  --color-dark-outline-variant: #392E26;
+
+  /* Spacing Gutters */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section: 40px;
+  --spacing-page-margin: 24px;
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  /* Typography */
+  --font-display: "DM Sans", system-ui, sans-serif;
+  --font-headline: "DM Sans", system-ui, sans-serif;
+  --font-title: "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-label: "Inter", system-ui, sans-serif;
+
+  --text-display-md: 28px;
+  --text-display-md--line-height: 36px;
+  --text-display-md--letter-spacing: -0.4px;
+  --text-display-md--font-weight: 600;
+
+  --text-display-md-mobile: 24px;
+  --text-display-md-mobile--line-height: 30px;
+  --text-display-md-mobile--letter-spacing: -0.3px;
+  --text-display-md-mobile--font-weight: 600;
+
+  --text-headline-lg: 22px;
+  --text-headline-lg--line-height: 28px;
+  --text-headline-lg--letter-spacing: -0.25px;
+  --text-headline-lg--font-weight: 600;
+
+  --text-headline-lg-mobile: 20px;
+  --text-headline-lg-mobile--line-height: 26px;
+  --text-headline-lg-mobile--letter-spacing: -0.2px;
+  --text-headline-lg-mobile--font-weight: 600;
+
+  --text-headline-md: 18px;
+  --text-headline-md--line-height: 24px;
+  --text-headline-md--letter-spacing: -0.15px;
+  --text-headline-md--font-weight: 600;
+
+  --text-headline-sm: 16px;
+  --text-headline-sm--line-height: 22px;
+  --text-headline-sm--letter-spacing: -0.1px;
+  --text-headline-sm--font-weight: 600;
+
+  --text-title-md: 15px;
+  --text-title-md--line-height: 22px;
+  --text-title-md--font-weight: 600;
+
+  --text-body-lg: 15px;
+  --text-body-lg--line-height: 23px;
+  --text-body-lg--font-weight: 400;
+
+  --text-body-md: 14px;
+  --text-body-md--line-height: 21px;
+  --text-body-md--font-weight: 400;
+
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 19px;
+  --text-body-sm--font-weight: 400;
+
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--font-weight: 500;
+
+  --text-label-md: 12px;
+  --text-label-md--line-height: 16px;
+  --text-label-md--letter-spacing: 0.1px;
+  --text-label-md--font-weight: 500;
+
+  --text-label-sm: 11px;
+  --text-label-sm--line-height: 14px;
+  --text-label-sm--letter-spacing: 0.2px;
+  --text-label-sm--font-weight: 500;
+
+  /* Transitions */
+  --transition-duration-state-change: 120ms;
+  --transition-duration-surface-enter: 200ms;
+  --transition-duration-surface-exit: 150ms;
+}
+
 :root {
-  --color-espresso: #3B281F;
+  --color-espresso: #30231D;
   --color-coffee: #65452F;
   --color-mocha: #79543C;
-  --color-caramel: #B88C65;
-  --color-latte: #D6B99A;
-  --color-cream: #F3E7D5;
-  --color-ivory: #FFF9F0;
+  --color-caramel: #A77B52;
+  --color-latte: #EAE0D2;
+  --color-cream: #F7F3EC;
+  --color-ivory: #FBF9F5;
 }
 
 @layer base {
   body {
-    background-color: #FFF9F0;
-    color: #3B281F;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-    antialiased: true;
+    background-color: #F7F3EC;
+    color: #30231D;
+    font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
 }
 
 .dark body {
-  background-color: #241A15;
-  color: #F3E7D5;
+  background-color: #1C1512;
+  color: #F4DFCD;
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
 }

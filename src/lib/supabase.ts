@@ -1,35 +1,65 @@
 
 import { createClient } from '@supabase/supabase-js';
 
+const DEFAULT_SUPABASE_URL = 'https://bbgunezhutmbtqhyviiz.supabase.co';
+const SUPABASE_KEY_STORAGE = 'TASKFLOW_SUPABASE_KEY';
+
 const SUPABASE_PROJECT_URL =
-  'https://bbgunezhutmbtqhyviiz.supabase.co';
+  import.meta.env.VITE_SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL;
 
-const SUPABASE_ANON_KEY =
-  import.meta.env.VITE_SUPABASE_ANON_KEY || '';
-
-export const isSupabaseConfigured = () => {
-  return Boolean(SUPABASE_PROJECT_URL && SUPABASE_ANON_KEY);
+export const getSupabaseAnonKey = (): string => {
+  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
+  if (envKey) return envKey;
+  if (typeof window !== 'undefined') {
+    return window.localStorage.getItem(SUPABASE_KEY_STORAGE)?.trim() || '';
+  }
+  return '';
 };
 
-if (!SUPABASE_ANON_KEY) {
+export const saveSupabasePublishableKey = (key: string) => {
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(SUPABASE_KEY_STORAGE, key.trim());
+  }
+};
+
+export const isSupabaseConfigured = () => {
+  return Boolean(SUPABASE_PROJECT_URL && getSupabaseAnonKey());
+};
+
+const initialAnonKey = getSupabaseAnonKey();
+if (!initialAnonKey) {
   console.error('TaskFlow: Supabase publishable key is missing.');
 }
 
 export const supabase = createClient(
   SUPABASE_PROJECT_URL,
-  SUPABASE_ANON_KEY || 'missing-key'
+  initialAnonKey || 'missing-key',
+  {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+    },
+  }
 );
 
-export async function testSupabaseConnection() {
-  if (!isSupabaseConfigured()) {
+export async function testSupabaseConnection(overrideKey?: string) {
+  const keyToUse = overrideKey?.trim() || getSupabaseAnonKey();
+  if (!SUPABASE_PROJECT_URL || !keyToUse) {
     return {
       success: false,
       message: 'Supabase publishable key is missing. Check .env.local.',
     };
   }
 
+  const client = overrideKey?.trim()
+    ? createClient(SUPABASE_PROJECT_URL, keyToUse, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+    : supabase;
+
   try {
-    const { error } = await supabase
+    const { error } = await client
       .from('tasks')
       .select('id', { count: 'exact', head: true });
 

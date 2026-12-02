@@ -8,6 +8,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Sidebar } from './components/Sidebar';
 import { Navbar } from './components/Navbar';
+import { MobileNav } from './components/MobileNav';
 import { TaskModal } from './components/TaskModal';
 import { Dashboard } from './pages/Dashboard';
 import { MyTasks } from './pages/MyTasks';
@@ -15,7 +16,7 @@ import { Projects } from './pages/Projects';
 import { Progress } from './pages/Progress';
 import { Login } from './pages/Login';
 import { taskService, Task, Project } from './services/taskService';
-import { isSupabaseConfigured, testSupabaseConnection } from './lib/supabase';
+import { isSupabaseConfigured, saveSupabasePublishableKey, testSupabaseConnection } from './lib/supabase';
 import { Database, AlertCircle, Loader2, CheckCircle2 } from 'lucide-react';
 
 function SupabaseConnectionStatusBar() {
@@ -43,7 +44,7 @@ function SupabaseConnectionStatusBar() {
     if (!keyInput.trim()) return;
     setTesting(true);
     saveSupabasePublishableKey(keyInput.trim());
-    const res = await testSupabaseConnection();
+    const res = await testSupabaseConnection(keyInput.trim());
     setTestResult(res);
     setIsConnected(res.success);
     setTesting(false);
@@ -53,14 +54,11 @@ function SupabaseConnectionStatusBar() {
   };
 
   if (isConnected && !testResult) {
-    return (
-      <div className="bg-[#65452F] text-[#FFF9F0] border-b border-[#3B281F] px-6 py-2 flex items-center justify-between text-xs font-semibold z-30">
-        <div className="flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-[#B88C65] shrink-0" />
-          <span>TaskFlow Café Connected: <code className="font-mono">https://bbgunezhutmbtqhyviiz.supabase.co</code> (RLS Active)</span>
-        </div>
-      </div>
-    );
+    return null;
+  }
+
+  if (isConnected === null && !testResult) {
+    return null;
   }
 
   return (
@@ -143,18 +141,28 @@ function AuthenticatedLayout() {
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
 
-  const fetchTasks = useCallback(async () => {
-    setLoading(true);
+  const fetchTasks = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const data = await taskService.getTasks();
       setTasks(data);
     } catch (err: any) {
-      setError(err.message || 'Failed to load tasks');
+      if (!silent) {
+        setError(err.message || 'Failed to load tasks');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
+
+  const refreshTasksSilently = useCallback(() => {
+    void fetchTasks(true);
+  }, [fetchTasks]);
 
   useEffect(() => {
     if (user) {
@@ -163,27 +171,21 @@ function AuthenticatedLayout() {
   }, [user, fetchTasks]);
 
   const handleSaveTask = async (taskData: Partial<Task>) => {
-    try {
-      if (editingTask) {
-        const updated = await taskService.updateTask(editingTask.id, taskData);
-        setTasks(tasks.map((t) => (t.id === editingTask.id ? updated : t)));
-      } else {
-        const created = await taskService.createTask(taskData as any);
-        setTasks([created, ...tasks]);
-      }
-      setEditingTask(null);
-      await fetchTasks();
-    } catch (err: any) {
-      alert('Error saving task: ' + (err.message || 'Unknown error'));
+    if (editingTask) {
+      const updated = await taskService.updateTask(editingTask.id, taskData);
+      setTasks((prev) => prev.map((t) => (t.id === editingTask.id ? updated : t)));
+    } else {
+      const created = await taskService.createTask(taskData as any);
+      setTasks((prev) => [created, ...prev]);
     }
+    setEditingTask(null);
   };
 
   const handleDeleteTask = async (id: string) => {
     if (!window.confirm('Are you sure you want to delete this task?')) return;
     try {
       await taskService.deleteTask(id);
-      setTasks(tasks.filter((t) => t.id !== id));
-      await fetchTasks();
+      setTasks((prev) => prev.filter((t) => t.id !== id));
     } catch (err: any) {
       alert('Error deleting task: ' + (err.message || 'Unknown error'));
     }
@@ -192,7 +194,7 @@ function AuthenticatedLayout() {
   const handleUpdateTaskStatus = async (taskId: string, newStatus: Task['status']) => {
     try {
       const updated = await taskService.updateTask(taskId, { status: newStatus });
-      setTasks(tasks.map((t) => (t.id === taskId ? updated : t)));
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
     } catch (err: any) {
       alert('Error updating status: ' + (err.message || 'Unknown error'));
     }
@@ -210,13 +212,13 @@ function AuthenticatedLayout() {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#FFF9F0] dark:bg-[#1D1410] text-[#3B281F] dark:text-[#F3E7D5] flex-col">
+    <div className="min-h-screen flex flex-col bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased">
       <SupabaseConnectionStatusBar />
 
-      <div className="flex flex-1 overflow-hidden">
-        <Sidebar />
+      <div className="flex flex-1 min-h-screen">
+        <Sidebar tasks={tasks} />
 
-        <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <div className="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
           <Navbar
             onOpenNewTaskModal={() => {
               setEditingTask(null);
@@ -224,80 +226,108 @@ function AuthenticatedLayout() {
             }}
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
+            tasks={tasks}
+            onSelectTask={handleEditTask}
           />
 
-          <main className="flex-1 overflow-y-auto p-8">
-            <div className="max-w-7xl mx-auto">
-              {loading ? (
-                <div className="h-64 flex flex-col items-center justify-center gap-3 text-[#65452F]">
-                  <Loader2 className="w-8 h-8 animate-spin text-[#B88C65]" />
-                  <p className="text-xs font-semibold">Brewing tasks from Supabase...</p>
-                </div>
-              ) : error ? (
-                <div className="p-6 bg-rose-100 border border-rose-300 text-rose-900 rounded-3xl text-sm flex items-center gap-3">
-                  <AlertCircle className="w-5 h-5 text-rose-700 shrink-0" />
+          <main className="flex-1 p-gutter-md sm:p-gutter-lg lg:p-gutter-xl max-w-6xl w-full mx-auto">
+            {error && !loading && (
+              <div
+                className="mb-gutter-md rounded-md border border-error bg-error-container p-gutter-md flex items-center justify-between gap-gutter-md"
+                role="alert"
+              >
+                <div className="flex items-center gap-gutter-sm">
+                  <span className="material-symbols-outlined text-[20px] text-error" aria-hidden="true">
+                    error_outline
+                  </span>
                   <div>
-                    <p className="font-bold">Failed to load tasks</p>
-                    <p className="text-xs opacity-90 mt-0.5">{error}</p>
+                    <p className="font-title text-label-lg text-on-error-container">
+                      Could not sync your latest task changes.
+                    </p>
+                    <p className="font-body text-body-sm text-on-error-container">{error}</p>
                   </div>
                 </div>
-              ) : (
-                <Routes>
-                  <Route
-                    path="/"
-                    element={
-                      <Dashboard
-                        tasks={tasks}
-                        projects={projects}
-                        onOpenNewTaskModal={() => {
-                          setEditingTask(null);
-                          setIsTaskModalOpen(true);
-                        }}
-                        onSelectTask={handleEditTask}
-                        onRefreshTasks={fetchTasks}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/tasks"
-                    element={
-                      <MyTasks
-                        tasks={tasks}
-                        projects={projects}
-                        onOpenNewTaskModal={() => {
-                          setEditingTask(null);
-                          setIsTaskModalOpen(true);
-                        }}
-                        onEditTask={handleEditTask}
-                        onDeleteTask={handleDeleteTask}
-                        onUpdateTaskStatus={handleUpdateTaskStatus}
-                        searchQuery={searchQuery}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/projects"
-                    element={
-                      <Projects
-                        projects={projects}
-                        tasks={tasks}
-                        onSaveProject={handleSaveProject}
-                      />
-                    }
-                  />
-                  <Route
-                    path="/progress"
-                    element={
-                      <Progress tasks={tasks} projects={projects} />
-                    }
-                  />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => fetchTasks(false)}
+                  className="px-3 py-1.5 rounded-[8px] bg-error text-on-error font-label text-label-md shrink-0"
+                >
+                  Retry sync
+                </button>
+              </div>
+            )}
+            {loading ? (
+              <div className="grid grid-cols-1 gap-gutter-sm" aria-busy="true" aria-label="Loading tasks">
+                <div className="bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline rounded-md p-gutter-md flex flex-col gap-gutter-sm animate-pulse">
+                  <div className="h-4 w-48 rounded bg-light-surface-container dark:bg-dark-surface-container" />
+                  <div className="h-3 w-72 rounded bg-light-surface-container dark:bg-dark-surface-container" />
+                </div>
+                <div className="bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline dark:border-dark-outline rounded-md p-gutter-md flex flex-col gap-gutter-sm animate-pulse">
+                  <div className="h-4 w-56 rounded bg-light-surface-container dark:bg-dark-surface-container" />
+                  <div className="h-3 w-64 rounded bg-light-surface-container dark:bg-dark-surface-container" />
+                </div>
+              </div>
+            ) : (
+              <Routes>
+                <Route
+                  path="/"
+                  element={
+                    <Dashboard
+                      tasks={tasks}
+                      projects={projects}
+                      onOpenNewTaskModal={() => {
+                        setEditingTask(null);
+                        setIsTaskModalOpen(true);
+                      }}
+                      onSelectTask={handleEditTask}
+                      onDeleteTask={handleDeleteTask}
+                      onUpdateTaskStatus={handleUpdateTaskStatus}
+                      onRefreshTasks={refreshTasksSilently}
+                    />
+                  }
+                />
+                <Route
+                  path="/tasks"
+                  element={
+                    <MyTasks
+                      tasks={tasks}
+                      projects={projects}
+                      onOpenNewTaskModal={() => {
+                        setEditingTask(null);
+                        setIsTaskModalOpen(true);
+                      }}
+                      onEditTask={handleEditTask}
+                      onDeleteTask={handleDeleteTask}
+                      onUpdateTaskStatus={handleUpdateTaskStatus}
+                      searchQuery={searchQuery}
+                      setSearchQuery={setSearchQuery}
+                    />
+                  }
+                />
+                <Route
+                  path="/projects"
+                  element={
+                    <Projects
+                      projects={projects}
+                      tasks={tasks}
+                      onSaveProject={handleSaveProject}
+                    />
+                  }
+                />
+                <Route
+                  path="/progress"
+                  element={
+                    <Progress tasks={tasks} projects={projects} />
+                  }
+                />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            )}
           </main>
         </div>
       </div>
+
+      <MobileNav />
 
       <TaskModal
         isOpen={isTaskModalOpen}
@@ -314,7 +344,7 @@ function AuthenticatedLayout() {
 }
 
 function MainApp() {
-  const { user, loading } = useAuth();
+  const { user, loading, passwordRecovery } = useAuth();
 
   if (loading) {
     return (
@@ -330,11 +360,17 @@ function MainApp() {
       <Routes>
         <Route
           path="/login"
-          element={!user ? <Login /> : <Navigate to="/" replace />}
+          element={!user || passwordRecovery ? <Login /> : <Navigate to="/" replace />}
         />
         <Route
           path="/*"
-          element={user ? <AuthenticatedLayout /> : <Navigate to="/login" replace />}
+          element={
+            user && !passwordRecovery ? (
+              <AuthenticatedLayout />
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
         />
       </Routes>
     </BrowserRouter>

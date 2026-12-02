@@ -79,6 +79,49 @@ const INITIAL_PROJECTS: Project[] = [
   },
 ];
 
+function mapRowToTask(t: any): Task {
+  return {
+    id: t.id,
+    user_id: t.user_id,
+    title: t.title,
+    description: t.description || '',
+    category: t.category,
+    priority: t.priority || 'Medium',
+    status: t.status || 'Pending',
+    due_date: t.due_date || '',
+    reminder_at: t.reminder_at || null,
+    reminder_enabled: t.reminder_enabled || false,
+    created_at: t.created_at,
+    updated_at: t.updated_at,
+    subtasks: t.subtasks || [],
+    tags: t.tags || [],
+    estimated_hours: t.estimated_hours ?? 4,
+    projectId: t.project_id || 'proj-1',
+  };
+}
+
+function formatSupabaseError(error: { message?: string } | unknown, fallback: string): string {
+  const msg = error instanceof Error ? error.message : (error as any)?.message || '';
+  if (msg === 'Failed to fetch') {
+    return 'Network error reaching Supabase ("Failed to fetch"). Check your internet connection or Supabase configuration.';
+  }
+  return msg || fallback;
+}
+
+async function requireSessionUserId(): Promise<string> {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Supabase client is not initialized. Please configure your Supabase publishable key.');
+  }
+  const { data: { session }, error } = await supabase.auth.getSession();
+  if (error) {
+    throw new Error(formatSupabaseError(error, 'Failed to verify user session.'));
+  }
+  if (!session?.user) {
+    throw new Error('User is not authenticated. Please log in.');
+  }
+  return session.user.id;
+}
+
 export const taskService = {
   getProjects(): Project[] {
     const saved = localStorage.getItem('taskflow_projects');
@@ -90,55 +133,24 @@ export const taskService = {
   },
 
   async getTasks(): Promise<Task[]> {
-    if (!isSupabaseConfigured()) {
-      throw new Error('Supabase client is not initialized. Please configure your Supabase publishable key.');
-    }
-
-    const { data: userData, error: userError } = await supabase.auth.getUser();
-    if (userError || !userData?.user) {
-      throw new Error('User is not authenticated. Please log in.');
-    }
+    const userId = await requireSessionUserId();
 
     const { data, error } = await supabase
       .from('tasks')
       .select('*')
-      .eq('user_id', userData.user.id)
+      .eq('user_id', userId)
       .order('created_at', { ascending: false });
 
     if (error) {
       console.error('Error fetching tasks from Supabase:', error.message);
-      throw new Error(error.message);
+      throw new Error(formatSupabaseError(error, 'Failed to fetch tasks.'));
     }
 
-    return (data || []).map((t: any) => ({
-      id: t.id,
-      user_id: t.user_id,
-      title: t.title,
-      description: t.description || '',
-      category: t.category,
-      priority: t.priority || 'Medium',
-      status: t.status || 'Pending',
-      due_date: t.due_date || new Date().toISOString().split('T')[0],
-      reminder_at: t.reminder_at || null,
-      reminder_enabled: t.reminder_enabled || false,
-      created_at: t.created_at,
-      updated_at: t.updated_at,
-      subtasks: t.subtasks || [],
-      tags: t.tags || [],
-      estimated_hours: t.estimated_hours || 4,
-      projectId: t.project_id || 'proj-1',
-    }));
+    return (data || []).map(mapRowToTask);
   },
 
   async createTask(taskData: Omit<Task, 'id' | 'created_at' | 'updated_at' | 'user_id'>): Promise<Task> {
-    if (!isSupabaseConfigured()) {
-      throw new Error('Supabase client is not initialized.');
-    }
-
-    const { data: userData, error: userError } = await supabase.auth.getUser();
-    if (userError || !userData?.user) {
-      throw new Error('Never insert a task without a valid authenticated user.');
-    }
+    const userId = await requireSessionUserId();
 
     if (!taskData.title || !taskData.title.trim()) {
       throw new Error('Task title is required.');
@@ -148,7 +160,7 @@ export const taskService = {
     }
 
     const payload = {
-      user_id: userData.user.id,
+      user_id: userId,
       title: taskData.title.trim(),
       description: taskData.description || '',
       category: taskData.category,
@@ -159,7 +171,7 @@ export const taskService = {
       reminder_enabled: taskData.reminder_enabled || false,
       subtasks: taskData.subtasks || [],
       tags: taskData.tags || [],
-      estimated_hours: taskData.estimated_hours || 4,
+      estimated_hours: taskData.estimated_hours ?? 4,
       project_id: taskData.projectId || 'proj-1',
     };
 
@@ -171,38 +183,14 @@ export const taskService = {
 
     if (error) {
       console.error('Error creating task in Supabase:', error.message);
-      throw new Error(error.message);
+      throw new Error(formatSupabaseError(error, 'Failed to create task.'));
     }
 
-    return {
-      id: data.id,
-      user_id: data.user_id,
-      title: data.title,
-      description: data.description || '',
-      category: data.category,
-      priority: data.priority,
-      status: data.status,
-      due_date: data.due_date || '',
-      reminder_at: data.reminder_at || null,
-      reminder_enabled: data.reminder_enabled || false,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-      subtasks: data.subtasks || [],
-      tags: data.tags || [],
-      estimated_hours: data.estimated_hours || 4,
-      projectId: data.project_id || 'proj-1',
-    };
+    return mapRowToTask(data);
   },
 
   async updateTask(id: string, updates: Partial<Task>): Promise<Task> {
-    if (!isSupabaseConfigured()) {
-      throw new Error('Supabase client is not initialized.');
-    }
-
-    const { data: userData, error: userError } = await supabase.auth.getUser();
-    if (userError || !userData?.user) {
-      throw new Error('User is not authenticated.');
-    }
+    const userId = await requireSessionUserId();
 
     const payload: any = {};
     if (updates.title !== undefined) payload.title = updates.title.trim();
@@ -223,58 +211,39 @@ export const taskService = {
       .from('tasks')
       .update(payload)
       .eq('id', id)
-      .eq('user_id', userData.user.id)
+      .eq('user_id', userId)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) {
       console.error('Error updating task in Supabase:', error.message);
-      throw new Error(error.message);
+      throw new Error(formatSupabaseError(error, 'Failed to update task.'));
     }
 
     if (!data) {
       throw new Error('Task does not exist or you do not have permission to update it.');
     }
 
-    return {
-      id: data.id,
-      user_id: data.user_id,
-      title: data.title,
-      description: data.description || '',
-      category: data.category,
-      priority: data.priority,
-      status: data.status,
-      due_date: data.due_date || '',
-      reminder_at: data.reminder_at || null,
-      reminder_enabled: data.reminder_enabled || false,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
-      subtasks: data.subtasks || [],
-      tags: data.tags || [],
-      estimated_hours: data.estimated_hours || 4,
-      projectId: data.project_id || 'proj-1',
-    };
+    return mapRowToTask(data);
   },
 
   async deleteTask(id: string): Promise<void> {
-    if (!isSupabaseConfigured()) {
-      throw new Error('Supabase client is not initialized.');
-    }
+    const userId = await requireSessionUserId();
 
-    const { data: userData, error: userError } = await supabase.auth.getUser();
-    if (userError || !userData?.user) {
-      throw new Error('User is not authenticated.');
-    }
-
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('tasks')
       .delete()
       .eq('id', id)
-      .eq('user_id', userData.user.id);
+      .eq('user_id', userId)
+      .select('id');
 
     if (error) {
       console.error('Error deleting task in Supabase:', error.message);
-      throw new Error(error.message);
+      throw new Error(formatSupabaseError(error, 'Failed to delete task.'));
+    }
+
+    if (!data || data.length === 0) {
+      throw new Error('Task does not exist or you do not have permission to delete it.');
     }
   },
 
